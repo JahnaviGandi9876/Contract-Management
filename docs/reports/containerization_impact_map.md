@@ -1,231 +1,162 @@
-# Containerization Change Impact Mapping (Backend and Frontend)
+# Containerization Impact Map - Contract Management System
 
-**Date:** Generated during Sprint 2 containerization analysis  
-**Author:** DevOps Specialist (Docker & CI/CD)  
-**Project:** Contract Management System  
-**Repository Context:** Brownfield Python FastAPI + React/Vite application  
+**Date:** December 22, 2024  
+**Analyst:** DevOps Specialist (Docker & CI/CD)  
+**Task ID:** 8c75a76b-2487-4ace-ad29-d1ac9fe8731f_TASK-ANALYSIS-CONTAINER-IMPACT
 
 ## Executive Summary
 
-This document maps the impact of adding Docker containerization (`devops/Dockerfile.backend`, `devops/Dockerfile.frontend`, and `devops/docker-compose.yml`) to the existing Contract Management System codebase. The analysis resolves build context, runtime inconsistencies, API routing, dependency completeness, and persistence impacts, culminating in a file-level change table for Sprint 2 containerization work.
-
----
+This document analyzes the impact of adding Docker containerization (`Dockerfile.backend`, `Dockerfile.frontend`, and `docker-compose.yml`) to the existing Contract Management System repository. The analysis examines build context, port configurations, routing requirements, dependency completeness, and identifies files that require modifications. All proposed changes respect the BRD exclusion that no application business logic may change.
 
 ## 1. Build Context Analysis
 
-### Current Repository Structure
+**Current Repository Structure:**
 ```
 /workspace/
-├── backend/           # FastAPI application
+├── backend/
 │   ├── app/
-│   ├── requirements.txt
-│   └── ... 
-├── frontend/         # React/Vite application
+│   │   ├── main.py
+│   │   ├── config.py
+│   │   ├── api/
+│   │   ├── routes/
+│   │   ├── services/
+│   │   ├── models/
+│   │   └── core/
+│   └── requirements.txt
+├── frontend/
 │   ├── src/
 │   ├── package.json
 │   ├── vite.config.js
-│   └── ...
-└── devops/           # Proposed Docker artifacts location
+│   └── index.html
+└── [root files]
 ```
 
-### Build Context Requirements
-- **Dockerfile Location**: `devops/Dockerfile.backend` and `devops/Dockerfile.frontend`
-- **Required Access**: Both Dockerfiles need to access:
-  - `backend/requirements.txt` (for Python dependencies)
-  - `frontend/package.json` (for Node dependencies)
-  - `backend/app/` (source code)
-  - `frontend/src/` (source code)
+**Dockerfile Placement & Build Context:**
+- **Proposed Location:** `devops/Dockerfile.backend` and `devops/Dockerfile.frontend`
+- **Build Context:** Repository root (`/workspace`) - Necessary to access both `backend/requirements.txt` and `frontend/package.json`
+- **Docker Compose Configuration:** 
+  - `build.context: ..` (repo root)
+  - `dockerfile: devops/Dockerfile.backend` / `devops/Dockerfile.frontend`
 
-### Context Decision
-**Resolution**: Use repository root (`/workspace/`) as build context for both Dockerfiles.
-
-**Justification**:
-1. All required source files are within reach from root
-2. Consistent context allows shared `.dockerignore` patterns
-3. Matches standard Docker Compose practice of `build.context: .`
-
-### Docker Compose Configuration
-```yaml
-services:
-  backend:
-    build:
-      context: .
-      dockerfile: devops/Dockerfile.backend
-  frontend:
-    build:
-      context: .
-      dockerfile: devops/Dockerfile.frontend
-```
-
-### `.dockerignore` Requirement
-**Yes**, a root `.dockerignore` is needed to:
-- Exclude development artifacts (`.git`, `node_modules`, `__pycache__`)
-- Exclude IDE configuration files (`.vscode/`, `.idea/`)
-- Exclude test and build artifacts
-
----
+**`.dockerignore` Requirements:**
+A root `.dockerignore` is recommended to exclude:
+- `.git/` directory
+- `node_modules/` (for both frontend and backend builds)
+- `__pycache__/` and `.pytest_cache/`
+- `*.log` and test artifacts
+- `.env*` files (except `.env.example`)
+- IDE configuration files (`.vscode/`, `.idea/`)
 
 ## 2. Port and Runtime Inconsistencies
 
-### Current Port Usage Analysis
+**Current Port Configurations:**
+1. **Frontend Development:** Port 5173 (Vite dev server as per `vite.config.js`)
+2. **Frontend Production:** No explicit configuration found, but typical nginx serves on port 80
+3. **Backend:** Port 8000 (implicit from `client.js` baseURL)
 
-| Component | Development Port | BRD References | Production Target |
-|-----------|------------------|----------------|-------------------|
-| **Frontend** | 5173 (Vite dev server) | 5173, 3000, 80 | 80 (nginx) |
-| **Backend** | 8000 (uvicorn) | 8000 | 8000 |
-| **API Proxy** | 5173 → 8000 (Vite) | - | 80 → 8000 (nginx) |
+**Version Mismatches Identified:**
 
-### Base Image Version Conflicts
+| Component | Current Version | Container Recommendation | Justification |
+|-----------|-----------------|--------------------------|---------------|
+| **Python** | Not specified in requirements.txt | Python 3.11 (alpine) | FastAPI 0.115+ compatible, stable LTS |
+| **Node.js** | Not specified in package.json | Node 20 (alpine) | Current LTS version, supports Vite |
+| **Frontend Port** | 5173 (dev) | 80 (nginx prod), 5173 (dev) | Standard HTTP port for production |
+| **Backend Port** | 8000 | 8000 (container), expose as needed | Consistent with current API URLs |
 
-**BRD Inconsistencies Found**:
-1. **Python**: References both 3.11 and 3.12
-2. **Node**: References both 18 and 20
+**Proposed Consistent Configuration:**
+- **Frontend Development:** Port 5173 (Vite dev) 
+- **Frontend Production:** Port 80 (nginx serving built files)
+- **Backend:** Port 8000 (FastAPI/uvicorn)
+- **Docker Compose Network:** User-defined bridge network (e.g., `cm_net`)
+- **Base Images:** `python:3.11-alpine` (backend), `node:20-alpine` (frontend)
 
-**Actual Current Requirements**:
-- **Python**: `backend/requirements.txt` specifies `fastapi>=0.115.0` (supports 3.11+, no version constraint)
-- **Node**: `frontend/package.json` → `"type": "module"` (requires Node ≥14.8.0, Node 16+ recommended)
+## 3. Frontend to Backend Routing Analysis
 
-### Proposed Consistent Configuration
+**Current Configuration (`frontend/src/api/client.js`):**
+```javascript
+const apiClient = axios.create({
+  baseURL: 'http://localhost:8000/api',
+  // ...
+});
+```
 
-| Component | Base Image | Port (Container) | Port (Host) |
-|-----------|------------|------------------|-------------|
-| **Backend** | `python:3.12-alpine` | 8000 | 8000 |
-| **Frontend** | `node:20-alpine` (build) + `nginx:alpine` (runtime) | 80 | 3000 |
+**Vite Proxy Configuration (`frontend/vite.config.js`):**
+```javascript
+proxy: {
+  "/api": {
+    target: process.env.VITE_API_PROXY_TARGET || "http://localhost:8000",
+    changeOrigin: true,
+  },
+},
+```
 
-**Justification**:
-1. Python 3.12 is current stable with best Alpine support
-2. Node 20 is current LTS with full ES module support
-3. Standard web port 80 for nginx simplifies production routing
-4. Maps to host port 3000 to avoid root privileges
+**Containerization Impact:**
 
-### Validation Against Current Configuration
-- **✓ VITE_PORT**: `vite.config.js` defines `port: 5173` (development only, nginx will serve on 80)
-- **✓ package.json engines**: No explicit engine constraints, Node 20 compatible
-- **✓ Backend port**: FastAPI runs on 8000 consistently
+**Development Mode (Vite Proxy):**
+- Vite proxy only works in development mode (npm run dev)
+- Requires `VITE_API_PROXY_TARGET` environment variable to point to backend service
+- In multi-container setup: `VITE_API_PROXY_TARGET=http://backend:8000`
 
----
-
-## 3. Frontend to Backend Routing in Containers
-
-### Current Development Routing
-- **Source**: `frontend/src/api/client.js`
-- **Base URL**: `'http://localhost:8000/api'` (line 5)
-- **Proxy**: Vite dev server proxies `/api` → `localhost:8000`
-
-### Containerized Routing Requirements
-**Problem**: Vite proxy only works in development mode. Production build needs alternative approach.
-
-### Solutions Analysis
-
-| Option | Pros | Cons |
-|--------|------|------|
-| **1. Environment Variables** | Flexible, build-time configurable | Requires env injection at runtime |
-| **2. Nginx Proxy** | Container-native, no code changes | Adds nginx configuration complexity |
-| **3. Relative URLs** | Simplest, works with service discovery | Requires backend accessible at `/api` |
-
-### Selected Approach: Nginx Proxy + Environment Variable
-
-**Implementation**:
-1. **Build-time**: Set `VITE_API_BASE_URL=/api` environment variable
-2. **Runtime**: Nginx configured to proxy `/api` → `backend:8000`
-
-**Nginx Configuration**:
-```nginx
-location /api {
-    proxy_pass http://backend:8000;
+**Production Mode (nginx):**
+- Nginx must proxy `/api` requests to backend service
+- Required nginx configuration:
+  ```nginx
+  location /api/ {
+    proxy_pass http://backend:8000/api/;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
-}
-```
+  }
+  ```
+- Frontend can use relative URLs (`/api/...`) which nginx will proxy
 
-**Client.js Modification Required**:
-```javascript
-// Current: hardcoded localhost:8000
-baseURL: 'http://localhost:8000/api',
+**Recommendation:**
+1. **Development:** Use Vite proxy with `VITE_API_PROXY_TARGET` env var
+2. **Production:** Configure nginx to proxy `/api` to backend service
+3. **Client Configuration:** Keep current relative URL approach, works in both modes when properly proxied
 
-// Required: environment variable with fallback
-baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api',
-```
+## 4. Backend Runtime Analysis
 
----
-
-## 4. Backend Runtime Configuration
-
-### CORS Configuration Analysis
-**Source**: `backend/app/config.py` and `backend/app/main.py`
-
-**Current CORS Setup**:
+**CORS Configuration (`backend/app/config.py`):**
 ```python
-# In main.py
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+cors_origins: tuple[str, ...] = tuple(
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+    ).split(",")
+    if origin.strip()
 )
 ```
 
-**Settings Source**: `backend/app/config.py`
-```python
-from dataclasses import dataclass
-import os
+**Containerization Impact:**
+- **Current:** Only allows `localhost:5173` and `127.0.0.1:5173`
+- **Required for Containers:** Add frontend container hostname/IP
+- **Production (VM Deployment):** Add VM public IP address
 
-@dataclass(frozen=True)
-class Settings:
-    cors_origins: str = os.getenv("CORS_ORIGINS", "http://localhost:5173")
-```
-
-### CORS Impact for Containerization
-
-**Development**: `http://localhost:5173` (Vite dev server)
-**Production**: Needs to support:
-1. Frontend container via nginx (`http://frontend:80`)
-2. External access via public IP (`http://<vm-ip>:3000`)
-
-**Resolution**: Update `.env.production.example` and environment configuration
-
-```env
-# For containerized deployment
-CORS_ORIGINS=http://frontend:80,http://localhost:3000
-
-# Optionally for VM deployment with public IP
-# CORS_ORIGINS=http://<vm-public-ip>:3000,http://frontend:80
-```
-
-### Uvicorn Command Verification
-**Current**: Implicit via `uvicorn` in requirements.txt
-**Required**: Explicit command for Docker `CMD`
+**Proposed CORS Configuration:**
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://frontend:5173,${VM_PUBLIC_IP}
 ```
 
-**Working Directory**: Should be `/app` inside container, with `backend/` mounted/copied
+**Uvicorn Command Verification:**
+- **Working Directory:** `backend/` (based on repository structure)
+- **Application Path:** `app.main:app` (confirmed in `backend/app/main.py`)
+- **Command:** `uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload` (dev) / `--workers 4` (prod)
 
-### Health Check Endpoint
-**✓ Available**: `/health` endpoint exists in `backend/app/main.py`
-```python
-@app.get("/health")
-async def health_check() -> dict[str, str]:
-    return {"status": "healthy"}
-```
-**✓ Compose Healthcheck**:
-```yaml
-healthcheck:
-  test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-  interval: 30s
-  timeout: 10s
-  retries: 3
-```
-
----
+**Health Check Endpoint:**
+- `/health` endpoint exists in `backend/app/main.py`
+- Suitable for Docker Compose healthcheck:
+  ```yaml
+  healthcheck:
+    test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+    interval: 30s
+    timeout: 10s
+    retries: 3
+  ```
 
 ## 5. Dependency Completeness Analysis
 
-### Backend Dependency Audit
-
-**File**: `backend/requirements.txt` (current)
-```
+**Backend Requirements (`backend/requirements.txt`):**
+```txt
 fastapi>=0.115.0,<1.0.0
 uvicorn[standard]>=0.32.0,<1.0.0
 pydantic>=2.9.0,<3.0.0
@@ -233,148 +164,120 @@ pytest>=8.3.0,<9.0.0
 httpx>=0.27.0,<1.0.0
 ```
 
-### Import Analysis Against Requirements
+**Import Analysis Across Modules:**
 
-**Sample Imports Checked**:
+| Module | Imports Used | Covered in requirements.txt | Missing Dependencies |
+|--------|--------------|-----------------------------|----------------------|
+| `backend/app/api/analytics.py` | `fastapi`, `pydantic` | ✅ FastAPI, Pydantic | None |
+| `backend/app/api/reports.py` | `fastapi`, `pydantic` | ✅ FastAPI, Pydantic | None |
+| `backend/app/api/rules.py` | `fastapi`, `pydantic` | ✅ FastAPI, Pydantic | None |
+| `backend/app/config.py` | `os`, `dataclasses` | ✅ Python stdlib | None |
+| `backend/app/core/queue_config.py` | `enum`, `dataclasses` | ✅ Python stdlib | None |
+| `backend/app/models/document_processing_job.py` | `datetime`, `uuid`, `pydantic` | ✅ Pydantic | None |
+| `backend/app/routes/contracts.py` | `fastapi`, `pydantic` | ✅ FastAPI, Pydantic | None |
+| `backend/app/services/*` | `logging`, `random` | ✅ Python stdlib | None |
 
-| File | Import | Covered by requirements.txt | Notes |
-|------|--------|----------------------------|-------|
-| `backend/app/main.py` | `fastapi` | ✓ | Primary dependency |
-| `backend/app/main.py` | `fastapi.middleware.cors` | ✓ | Part of fastapi |
-| `backend/app/config.py` | `os`, `dataclasses` | N/A | Python standard library |
-| `backend/app/routes/contracts.py` | `datetime`, `typing` | N/A | Python standard library |
-| `backend/app/routes/contracts.py` | `fastapi` | ✓ | Primary dependency |
-| `backend/app/schemas.py` | `pydantic` | ✓ | Already included |
-| `backend/app/api/*.py` | `fastapi`, `pydantic` | ✓ | Already included |
-| `backend/app/services/*.py` | Standard libs only | N/A | No external dependencies |
-| `backend/app/core/queue_config.py` | Standard libs only | N/A | No external dependencies |
+**Critical Missing Dependencies:**
+1. **CORS Middleware:** `fastapi.middleware.cors` requires FastAPI but no additional package
+2. **Environment Management:** No `.env` file loading library (python-dotenv recommended)
+3. **Production Gunicorn:** For production deployment with multiple workers
 
-### Missing Dependencies Found
-**None**. All external imports are covered by:
-1. `fastapi` (covers FastAPI and related middleware)
-2. `pydantic` (covers schema validation)
-3. `uvicorn` (covers ASGI server)
-4. `httpx` (covers HTTP client for tests)
-
-**Note**: `pytest` is a dev dependency but included in production image. Should be moved to dev dependencies or removed from production image via multi-stage build.
-
----
-
-## 6. Persistence Impact Analysis
-
-### Current Data Store
-**Source**: `backend/app/routes/contracts.py`
-```python
-# In-memory dictionary store
-_contracts: dict[int, ContractResponse] = _initial_contracts()
-_next_id: int = 3
+**Recommendation:**
+```txt
+# Add to backend/requirements.txt
+python-dotenv>=1.0.0,<2.0.0
+gunicorn>=21.0.0,<22.0.0  # For production deployment
 ```
 
-### Containerization Impact
-**Critical Issue**: Data loss on container restart/redeploy
+## 6. Persistence Considerations
 
-**Root Cause**: In-memory store resets to seed data on application restart
+**Current Storage Implementation:**
+- In-memory store in `backend/app/routes/contracts.py`
+- Data reset on application restart
+- No persistent database integration
 
-**Implications For**:
-1. **Development**: Acceptable (data reset is fine)
-2. **Production**: Unacceptable (contract data persistence required)
+**Containerization Impact:**
+- **Data Loss on Redeploy:** All contract data lost when containers restart/redeploy
+- **Stateless Design:** Current architecture designed as stateless
+- **No Volume Requirements:** No persistent storage needed for current implementation
 
-### Mitigation Strategies
+**Recommendation:**
+1. **Short-term:** Accept data loss on redeploy (sandbox acceptable)
+2. **Medium-term:** Add PostgreSQL/Redis container with volumes for persistence
+3. **Current Impact:** No changes needed to Docker configuration for persistence
 
-| Strategy | Effort | Suitability |
-|----------|--------|-------------|
-| **1. Add PostgreSQL** | High | Production-ready, requires schema migration |
-| **2. Add Redis** | Medium | Good for caching, not primary store |
-| **3. Add SQLite with volume** | Low | Simple persistence, limited scaling |
-| **4. Document the limitation** | None | Acceptable for sandbox, not production |
+## 7. File-Level Change Impact Table
 
-### Recommendation for Sprint 2
-**Decision**: Document limitation and plan for Sprint 3 database addition
+### New Files to Create
 
-**Action**: Add warning to documentation and compose health checks for data persistence
+| File Path | Change Type | Justification |
+|-----------|-------------|---------------|
+| `devops/Dockerfile.backend` | Create | Backend container definition |
+| `devops/Dockerfile.frontend` | Create | Frontend container definition |
+| `devops/docker-compose.yml` | Create | Multi-container orchestration |
+| `.dockerignore` | Create | Exclude unnecessary files from build context |
+| `backend/.env.example` (update) | Modify | Add container-specific CORS and connection settings |
 
----
+### Existing Files Requiring Modification
 
-## 7. File-Level Change Table
+| File Path | Change Type | Justification |
+|-----------|-------------|---------------|
+| `backend/requirements.txt` | Modify | Add missing dependencies: `python-dotenv`, `gunicorn` |
+| `backend/app/config.py` | Modify | Update CORS_ORIGINS default to include container hostnames |
+| `frontend/package.json` | No change | Already compatible with Node 20 |
+| `frontend/vite.config.js` | No change | Proxy configuration works with env variable |
+| `frontend/src/api/client.js` | No change | Relative URLs work with nginx proxy |
+| `backend/app/main.py` | No change | Health endpoint exists and is usable |
+| `.agent/docs/BRD_FULL.md` | No change | No business logic modifications |
 
-### New Files (Create)
+### Environment Variables Required
 
-| Target File | Change Type | Justification |
-|-------------|-------------|---------------|
-| `devops/Dockerfile.backend` | Create | Multi-stage FastAPI image definition |
-| `devops/Dockerfile.frontend` | Create | Node build + nginx runtime image |
-| `devops/docker-compose.yml` | Create | Orchestration for backend + frontend |
-| `.dockerignore` | Create | Exclude dev artifacts from build context |
-| `devops/nginx/default.conf` | Create | Nginx configuration for frontend |
-
-### Modified Files (Update)
-
-| Target File | Change Type | Justification |
-|-------------|-------------|---------------|
-| `frontend/src/api/client.js` | Minor update | Change hardcoded API URL to env variable |
-| `.env.production.example` | Update | Add containerized CORS origins |
-| `backend/app/config.py` | No change | Already reads from env, compatible |
-| `frontend/vite.config.js` | No change | Dev config only, not used in production build |
-| `package.json` (frontend) | No change | Already compatible with Node 20 |
-| `backend/requirements.txt` | No change | Already complete for production |
-
-### No Change Required (Business Logic)
-
-| File | Reason |
-|------|--------|
-| `backend/app/routes/contracts.py` | Business logic preserved |
-| `backend/app/api/*.py` | API implementations preserved |
-| `backend/app/services/*.py` | Service logic preserved |
-| `backend/app/schemas/*.py` | Data models preserved |
-| `frontend/src/**/*.jsx` | UI components preserved |
-| All test files | Testing preserved |
-
----
+| Variable | Default (Dev) | Container Value | Purpose |
+|----------|---------------|-----------------|---------|
+| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | `http://localhost:5173,http://127.0.0.1:5173,http://frontend:5173` | Allow frontend container access |
+| `VITE_API_PROXY_TARGET` | `http://localhost:8000` | `http://backend:8000` | Vite proxy target in container network |
+| `APP_NAME` | `Contract Management API` | Same | Application identification |
+| `APP_VERSION` | `0.1.0` | Same | Version tracking |
 
 ## 8. Implementation Recommendations
 
-### Phase 1: Sprint 2 Containerization
-1. **Create Docker artifacts** (`Dockerfile.backend`, `Dockerfile.frontend`, `docker-compose.yml`)
-2. **Add `.dockerignore`** with standard patterns
-3. **Update frontend client** to use environment variable for API URL
-4. **Update CORS configuration** for container networking
-5. **Document persistence limitation** for in-memory store
+**Phase 1 - Local Development Containers:**
+1. Create `devops/Dockerfile.backend` with Python 3.11-alpine
+2. Create `devops/Dockerfile.frontend` with Node 20-alpine + nginx for production build
+3. Create `devops/docker-compose.yml` with backend and frontend services
+4. Update `backend/requirements.txt` with missing dependencies
+5. Add `.dockerignore` to root
 
-### Phase 2: Future Enhancements
-1. **Add database** (PostgreSQL) for data persistence
-2. **Implement multi-stage builds** to reduce image size
-3. **Add health checks** and monitoring
-4. **Implement CI/CD pipeline** for automated builds
+**Phase 2 - Configuration Updates:**
+1. Update `backend/app/config.py` CORS origins for container networking
+2. Create/update `backend/.env.example` with container-aware defaults
+3. Document container-specific environment variables
 
-### Critical Success Factors
-1. **No business logic changes** - keep application behavior identical
-2. **Development parity** - containerized version should match local dev
-3. **Documentation** - clear instructions for building and running containers
-4. **Testing** - verify containerized endpoints work as expected
+**Phase 3 - Testing & Validation:**
+1. Test `docker-compose up --build` from repository root
+2. Verify frontend can reach backend via `/api` proxy
+3. Validate health checks work for orchestration
+4. Confirm data persistence expectations (stateless)
 
----
+## 9. Risk Assessment
 
-## Appendix: Conflicting BRD Values Resolution
+| Risk Area | Severity | Mitigation |
+|-----------|----------|------------|
+| **Dependency Missing** | High | Add `python-dotenv` and `gunicorn` to requirements.txt |
+| **CORS Configuration** | Medium | Update default CORS_ORIGINS to include container hostnames |
+| **Port Conflicts** | Low | Use explicit port mappings in docker-compose.yml |
+| **Build Context Errors** | Medium | Create `.dockerignore` to exclude large/unnecessary files |
+| **Routing Failures** | High | Test nginx proxy configuration thoroughly |
+| **Data Loss** | High | Document stateless nature and data loss on restart |
 
-### Python Version
-- **BRD References**: 3.11 and 3.12
-- **Decision**: Use `python:3.12-alpine`
-- **Reason**: Latest stable, best Alpine support, compatible with requirements
+## 10. Conclusion
 
-### Node Version
-- **BRD References**: 18 and 20
-- **Decision**: Use `node:20-alpine`
-- **Reason**: Current LTS, full ES modules support
+The containerization of the Contract Management System requires minimal changes to application code but significant additions to the DevOps infrastructure. The primary impacts are:
 
-### Frontend Ports
-- **BRD References**: 5173 (dev), 3000, 80 (prod)
-- **Decision**: 80 (container) → 3000 (host)
-- **Reason**: Standard web port internally, non-privileged port externally
+1. **Build Context:** Dockerfiles must use repository root as context
+2. **Configuration:** Environment variables must be updated for container networking
+3. **Dependencies:** Additional packages required for production deployment
+4. **Routing:** Nginx must proxy `/api` requests to backend service
+5. **CORS:** Origins must include container hostnames
 
-### Backend Port
-- **Consistent**: 8000 across all references
-- **No change required**
-
----
-
-**End of Containerization Change Impact Mapping**
+All proposed changes respect the BRD exclusion against modifying application business logic, focusing instead on operational and configuration changes necessary for containerized deployment.
