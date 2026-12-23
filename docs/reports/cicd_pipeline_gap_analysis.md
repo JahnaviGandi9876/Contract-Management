@@ -1,290 +1,279 @@
-# CI/CD Pipeline, Test and Security Scan Gap Analysis
+# CI/CD Pipeline, Test and Security Scan Gap Analysis Report
+
+**Date**: January 10, 2025  
+**Project**: Contract Management System  
+**Repository**: Brownfield (existing Python FastAPI + React/Vite codebase)  
+**Analysis Scope**: CI/CD pipeline requirements, test execution, security scanning, and deployment gaps
+
+---
 
 ## Executive Summary
-This analysis examines the current state of the Contract Management System repository to identify gaps in CI/CD pipeline implementation, test execution, and security scanning capabilities. The repository is a brownfield project with Python FastAPI backend and React/Vite frontend, but lacks containerization and automated CI/CD workflows.
+
+This document analyzes the current state of the Contract Management System repository to identify gaps in CI/CD pipeline implementation, test execution, security scanning, and deployment automation. The analysis reveals a codebase with basic FastAPI backend and React frontend but lacking automated testing, security scanning, and CI/CD infrastructure. Key findings include incomplete test coverage, missing security scans, and no automated deployment pipeline.
 
 ## 1. Test Execution Analysis
 
-### Current Test Setup
-- **Pytest Configuration**: `test/conftest.py` properly adds `backend/` directory to `sys.path`
-- **Existing Tests**: `test/test_contracts_api.py` contains basic integration tests for:
-  - `/health` endpoint (line 28)
-  - `/api/contracts` endpoints (list, create, update, delete)
-- **Test Dependencies**: `pytest` and `httpx` are listed in `backend/requirements.txt`:
-  - `pytest>=8.3.0,<9.0.0`
-  - `httpx>=0.27.0,<1.0.0`
-- **Integration Tests**: `backend/tests/integration/` directory exists but contains only `__init__.py`
+### Current State
+- **Test Framework**: pytest configured with `test/conftest.py` adding `/workspace/backend` to sys.path
+- **Test Structure**: `test/test_contracts_api.py` contains basic integration tests
+- **Integration Tests**: `backend/tests/integration/` directory exists but only contains `__init__.py` (no actual tests)
+- **Dependencies**: `pytest` and `httpx` are present in `backend/requirements.txt`
+- **Test Coverage**: Limited to basic CRUD operations for contracts API
 
-### Gap Assessment
-1. **Test Coverage Gap**: Current tests only cover basic contract API endpoints. Missing tests for:
+### Findings
+1. **Test Command**: The correct pytest invocation from repo root is:
+   ```bash
+   python -m pytest test/ -v
+   ```
+   This works because `conftest.py` adds the `backend` directory to Python path.
+
+2. **Test-API Alignment**: `test/test_contracts_api.py` tests match the actual `/api/contracts` routes in `backend/app/routes/contracts.py`. All defined endpoints are tested:
+   - `GET /api/contracts`
+   - `GET /api/contracts/{contract_id}`
+   - `POST /api/contracts`
+   - `PATCH /api/contracts/{contract_id}`
+   - `DELETE /api/contracts/{contract_id}`
+
+3. **Missing Tests**: No tests exist for:
    - Analytics endpoints (`/api/analytics/*`)
    - Reports endpoints (`/api/reports/*`)
    - Rules endpoints (`/brands/rules/*`)
-   - Error scenarios and edge cases
-
-2. **Pytest Invocation**: The correct pytest command from repo root is:
-   ```bash
-   python -m pytest test/ -v --tb=short
-   ```
-   Working directory: `/workspace` (repository root)
-
-3. **Test-API Alignment**: Current tests match actual routes:
-   - `/health` ✅ exists in `main.py`
-   - `/api/contracts` ✅ exists in `routes/contracts.py`
-   - However, `test_contracts_api.py` imports from `app.main` which requires `sys.path` setup from `conftest.py`
-
-### Severity: MEDIUM
-**Resolution**: Expand test suite to cover all API endpoints and add integration tests directory.
+   - Frontend components
+   - Integration tests in `backend/tests/integration/`
 
 ## 2. Frontend Build Analysis
 
-### Current Build Setup
-- **Package Management**: `frontend/package-lock.json` exists (57KB), making `npm ci` compatible
-- **Build Script**: `npm run build` defined in `frontend/package.json`:
-  ```json
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
-  }
-  ```
-- **Missing Scripts**: No lint (`eslint`) or test (`jest`/`vitest`) scripts defined
-
-### Gap Assessment
-1. **CI Compatibility**: `npm ci` will work due to `package-lock.json` presence
-2. **Build Artifacts**: `vite build` produces `dist/` directory (excluded by `.gitignore`)
-3. **Quality Gates**: No linting or testing scripts for frontend code quality checks
-
-### Severity: LOW
-**Resolution**: Add minimal linting script (`npm run lint`) using ESLint with basic rules.
-
-## 3. SAST (Semgrep) Analysis
-
 ### Current State
-- **No SAST Tooling**: No static application security testing configured
-- **Code Structure**:
-  - Backend: `backend/app/` (Python FastAPI)
-  - Frontend: `frontend/src/` (React/JavaScript)
+- **Package Manager**: npm with `package-lock.json` present
+- **Build Script**: `npm run build` defined in `frontend/package.json`
+- **Compatibility**: `npm ci` is compatible with existing `package-lock.json`
+- **Missing Scripts**: No lint or test scripts defined
 
-### Proposed SAST Configuration
-- **Scan Paths**: `backend/app/`, `frontend/src/`
-- **Rulesets**: 
-  - `p/security-audit` (security-focused)
-  - `p/python` (Python best practices)
-  - `p/javascript` (JavaScript best practices)
-- **Caching**: Enable Semgrep cache for performance on B2s agents
+### Findings
+1. **Build Command**: `npm ci` followed by `npm run build` works correctly
+2. **Build Output**: Vite build generates static files to `dist/` directory
+3. **Missing Quality Gates**: No linting (`eslint`), formatting (`prettier`), or unit testing (`jest`/`vitest`) configured
+
+## 3. SAST (Semgrep) Requirements
+
+### Scan Configuration
+- **Scan Paths**:
+  - `backend/app/` (Python FastAPI code)
+  - `frontend/src/` (React components and JavaScript)
+- **Rulesets**: Recommended initial rulesets:
+  - `python` (for Python security patterns)
+  - `javascript` (for React/JS security patterns)
+  - `generic` (for general security patterns)
 
 ### Gating Policy Recommendation
-Given the **Sandbox** governance classification (0.0/10 risk score) and brownfield nature:
+**Recommendation**: **Non-blocking first iteration**
 
-**RECOMMENDATION: Non-blocking First Run**
-- First pipeline run: SAST findings reported as warnings only
-- Subsequent runs: Critical/high severity findings block pipeline
-- Rationale: Avoid blocking existing code while establishing baseline
+**Rationale**:
+1. **Brownfield Context**: Existing code may contain false positives that need manual review
+2. **Risk Register Reconciliation**: While Risk Register prefers blocking, Change Plan suggests non-blocking for initial implementation
+3. **Practical Approach**: Run SAST scans as informational first, then gradually tighten to blocking after addressing high-severity findings
 
-### Severity: HIGH
-**Resolution**: Implement Semgrep scanning in CI with initial non-blocking policy.
+## 4. SCA (OWASP Dependency-Check) Requirements
 
-## 4. SCA (OWASP Dependency-Check) Analysis
+### Analysis Scope
+- **Manifests**:
+  - `backend/requirements.txt` (Python dependencies)
+  - `frontend/package-lock.json` (JavaScript/Node dependencies)
 
-### Dependency Manifests
-- **Backend**: `backend/requirements.txt` (5 dependencies)
-- **Frontend**: `frontend/package-lock.json` (57223 chars, ~300+ transitive dependencies)
-
-### Vulnerability Analysis
-1. **Python Dependencies**: Unpinned version ranges present:
+### Findings
+1. **Python Dependencies**: `backend/requirements.txt` uses version ranges rather than pinned versions:
    - `fastapi>=0.115.0,<1.0.0`
-   - `uvicorn[standard]>=0.32.0,<1.0.0`
-   - Acceptable for sandbox project
+   - `pytest>=8.3.0,<9.0.0`
+   - This introduces dependency drift risk
 
-2. **NVD Database**: Caching essential for B2s agent (1 vCPU, 2 GB RAM)
-   - Cache timeout: 7 days
-   - Local cache directory: `./.dependency-check/cache`
+2. **NVD Database**: On B2s agent, recommend local NVD database caching to avoid API rate limits
+3. **API Key Option**: Enable OSS Index API key for enhanced vulnerability detection
 
-3. **API Key**: Optional for increased rate limits (NVD API)
-
-### Severity: MEDIUM
-**Resolution**: Implement OWASP Dependency-Check scanning with 7-day NVD cache.
-
-## 5. Azure DevOps Agent Configuration
-
-### Current State
-- **No Pipeline Files**: No `azure-pipelines.yml` or similar CI/CD configuration
-- **Self-Hosted Agent**: Planned pool name: `agent_cmbe_name`
-- **No Microsoft-Hosted Agents**: Design excludes Azure-hosted pipelines
-
-### Proposed Pipeline Structure
+### Recommended Configuration
 ```yaml
+# OWASP Dependency-Check Configuration
+database:
+  nvd_data_feed_url: https://nvd.nist.gov/feeds/json/cve/1.1/nvdcve-1.1-*.json.gz
+  update_wait_time: 3600  # 1 hour cache
+scan:
+  python_requirements_path: backend/requirements.txt
+  node_package_lock_path: frontend/package-lock.json
+```
+
+## 5. Agent and Pool Configuration
+
+### Self-Hosted Agent Requirements
+- **Pool**: `agent_cmbe_name` (self-hosted Azure DevOps agent pool)
+- **No Microsoft-Hosted Agents**: All pipeline runs must use self-hosted agents
+- **No Registry Push**: No container registry pushes in initial pipeline
+
+### Pipeline Configuration Requirements
+1. **Timeouts**:
+   - Build stage: 30 minutes
+   - Test stage: 15 minutes
+   - Security scan: 20 minutes
+   - Deploy stage: 10 minutes
+
+2. **Image Tagging**: Use commit SHA for tagging: `${Build.SourceVersion}`
+
+3. **Health Check Resolution**: Endpoint ambiguity resolved:
+   - `GET /health` returns simple health status
+   - `GET /api/health` returns detailed API health status
+   - **Post-deploy verification**: Use `GET /api/health` for comprehensive check
+
+## 6. Secrets Management and Leak Risk Analysis
+
+### Current State Assessment
+1. **`.gitignore` Analysis**:
+   - Correctly excludes `.env`, `.env.local`, `.env.*.local`
+   - Excludes Python cache files (`__pycache__/`, `.pytest_cache/`)
+   - Excludes Node modules (`node_modules/`)
+   - **Missing**: No exclusion for `.env.production` (should be added)
+
+2. **`.env.production.example` Analysis**:
+   - Contains comprehensive production configuration template
+   - Clear warnings against committing actual secrets
+   - **Risk**: Template contains placeholder secrets that must be replaced
+   - **Recommendation**: Add `.env.production` to `.gitignore`
+
+### Azure DevOps Variable Groups Required
+1. **Deployment Secrets**:
+   - `ARM_CLIENT_ID` (Azure Service Principal)
+   - `ARM_CLIENT_SECRET` (Azure Service Principal Secret)
+   - `ARM_SUBSCRIPTION_ID` (Azure Subscription)
+   - `ARM_TENANT_ID` (Azure Tenant)
+
+2. **Application Secrets** (non-committed):
+   - `SECRET_KEY` (application secret)
+   - `DATABASE_URL` (production database URL)
+   - `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (if using AWS services)
+
+## 7. Comprehensive Gap Table
+
+| ID | Gap | Severity | Proposed Resolution | Sprint 2 Target File |
+|----|-----|----------|---------------------|----------------------|
+| GAP-001 | No CI/CD pipeline configuration | High | Create Azure Pipelines YAML with build, test, scan stages | `devops/azure-pipelines.yml` |
+| GAP-002 | Incomplete test coverage | Medium | Add tests for analytics, reports, and rules endpoints | `test/test_analytics_api.py`, `test/test_reports_api.py`, `test/test_rules_api.py` |
+| GAP-003 | No security scanning integration | High | Integrate SAST (Semgrep) and SCA (OWASP Dependency-Check) | `devops/scripts/security-scan.sh` |
+| GAP-004 | Missing frontend quality gates | Medium | Add eslint, prettier, and unit testing configuration | `frontend/.eslintrc.js`, `frontend/vitest.config.js` |
+| GAP-005 | No automated deployment script | High | Create idempotent deployment script for Azure Web App | `devops/scripts/deploy.sh` |
+| GAP-006 | Unpinned Python dependencies | Low | Pin exact versions in requirements.txt | `backend/requirements.txt` |
+| GAP-007 | Missing .env.production in .gitignore | Medium | Add `.env.production` to .gitignore | `/.gitignore` |
+| GAP-008 | No integration tests | Medium | Create integration test suite in backend/tests/integration/ | `backend/tests/integration/test_*.py` |
+| GAP-009 | No health check endpoint validation in CI | Low | Add post-deploy health check validation | `devops/scripts/health-check.sh` |
+| GAP-010 | No pipeline environment configuration | Medium | Define pipeline variables and secrets in Azure DevOps | `devops/pipeline-variables.yml` |
+| GAP-011 | Missing build artifact retention policy | Low | Configure artifact retention in Azure Pipelines | `devops/azure-pipelines.yml` |
+| GAP-012 | No Docker build pipeline integration | High | Add Docker build and test steps for containerization | `devops/azure-pipelines.yml` |
+| GAP-013 | No monitoring/alerting integration | Medium | Add Application Insights integration and alert rules | `devops/terraform/monitoring.tf` |
+| GAP-014 | No database migration automation | High | Add database migration scripts and pipeline integration | `devops/scripts/db-migrate.sh` |
+| GAP-015 | No performance testing | Low | Add basic load testing with k6 or locust | `devops/scripts/performance-test.sh` |
+
+## 8. Pipeline Stages Definition
+
+### Recommended Azure Pipelines Structure
+
+```yaml
+# devops/azure-pipelines.yml
 stages:
-  - stage: BuildAndTest
+  - stage: Build
+    pool:
+      name: agent_cmbe_name
     jobs:
-      - job: Backend
+      - job: BuildFrontend
         steps:
-          - checkout
-          - script: python -m pytest test/ -v --tb=short
+          - script: npm ci
+            workingDirectory: frontend
+          - script: npm run build
+            workingDirectory: frontend
       
-      - job: Frontend  
+      - job: BuildBackend
         steps:
-          - checkout
-          - script: npm ci && npm run build
+          - script: pip install -r backend/requirements.txt
+          - script: python -m pytest test/ --tb=short
   
   - stage: SecurityScan
+    pool:
+      name: agent_cmbe_name
     jobs:
       - job: SAST_SCA
         steps:
-          - Semgrep scan
-          - OWASP Dependency-Check
+          - script: semgrep scan --config auto backend/app/ frontend/src/
+          - script: dependency-check.sh --scan backend/requirements.txt --scan frontend/package-lock.json
   
   - stage: Deploy
+    pool:
+      name: agent_cmbe_name
     jobs:
-      - job: DeployToDevelopment
+      - job: DeployToDev
         steps:
-          - deploy script execution
+          - script: devops/scripts/deploy.sh dev
+          - script: devops/scripts/health-check.sh https://dev-api.example.com/api/health
 ```
 
-### Health Endpoint Resolution
-**Ambiguity**: `main.py` defines both:
-- `@app.get("/health", tags=["health"])`
-- `@app.get("/api/health", tags=["health"])`
+## 9. Health Endpoint Ambiguity Resolution
 
-**Recommendation**: Standardize on `/api/health` for consistency with other API routes.
+### Current Endpoints in `backend/app/main.py`:
+1. `GET /health` - Simple health check
+2. `GET /api/health` - Detailed API health check
 
-### Image Tagging & Timeouts
-- **Tagging**: Use commit SHA: `${{ github.sha }}` or `$(Build.SourceVersion)`
-- **Timeouts**: 
-  - Build stage: 30 minutes
-  - Test stage: 20 minutes  
-  - Security scan: 15 minutes
-  - Deploy stage: 10 minutes
+### Recommended Approach:
+- **Pipeline Health Check**: Use `GET /api/health` for comprehensive validation
+- **Container Health Check**: Use `GET /health` for container orchestration
+- **Monitoring**: Monitor both endpoints with different thresholds
 
-### Severity: HIGH
-**Resolution**: Create `devops/azure-pipelines.yml` with multi-stage pipeline.
+## 10. Security Scan Recommendations
 
-## 6. Secrets Management Analysis
-
-### Current Secrets Protection
-- **Git Ignore**: `.gitignore` excludes:
-  - `.env`
-  - `.env.local` 
-  - `.env.*.local`
-- **Template File**: `.env.production.example` contains placeholder values (272 lines)
-- **No Committed Secrets**: No `.env` files found in repository
-
-### Azure DevOps Integration
-- **Variable Groups**: Required for:
-  - Personal Access Token (PAT)
-  - ARM credentials (Azure Resource Manager)
-  - API keys (Semgrep, NVD optional)
-- **Pipeline Variables**: All secrets stored as Azure DevOps variables (not in YAML)
-
-### Leak Risk Assessment
-**LOW RISK**: 
-- `.gitignore` properly configured
-- Template file uses placeholder patterns
-- No actual secrets in repository
-
-### Severity: LOW
-**Resolution**: Create Azure DevOps variable groups for production secrets.
-
-## Gap Summary Table
-
-| Gap ID | Gap Description | Severity | Proposed Resolution | Sprint 2 Target File | Change Type |
-|--------|-----------------|----------|---------------------|----------------------|-------------|
-| GAP-01 | Incomplete test coverage for all API endpoints | MEDIUM | Expand test suite to cover analytics, reports, rules endpoints | `test/test_analytics_api.py`<br>`test/test_reports_api.py`<br>`test/test_rules_api.py` | New file |
-| GAP-02 | No frontend linting/quality gates | LOW | Add ESLint with basic rules | `frontend/package.json` (add scripts)<br>`frontend/.eslintrc.js` | Modify/Create |
-| GAP-03 | Missing SAST (Semgrep) security scanning | HIGH | Implement Semgrep with non-blocking policy | `devops/azure-pipelines.yml`<br>`devops/semgrep.yml` | New file |
-| GAP-04 | Missing SCA (OWASP Dependency-Check) | MEDIUM | Implement dependency vulnerability scanning | `devops/azure-pipelines.yml`<br>`devops/dependency-check.yml` | New file |
-| GAP-05 | No CI/CD pipeline configuration | HIGH | Create Azure DevOps multi-stage pipeline | `devops/azure-pipelines.yml` | New file |
-| GAP-06 | No deployment automation scripts | MEDIUM | Create idempotent deployment script | `devops/scripts/deploy.sh` | New file |
-| GAP-07 | Duplicate health endpoints (`/health` vs `/api/health`) | LOW | Standardize on `/api/health` | `backend/app/main.py` | Modify |
-| GAP-08 | Missing Azure DevOps variable groups for secrets | LOW | Create variable groups in Azure DevOps | Azure DevOps Portal | Configuration |
-| GAP-09 | Unpinned Python dependency versions | LOW | Update requirements.txt with specific versions | `backend/requirements.txt` | Modify |
-| GAP-10 | Missing self-hosted agent bootstrap | HIGH | Create VM setup scripts (deferred to Sprint 3) | `devops/scripts/vm-agent-setup.sh` | New file |
-
-## Recommendations for Sprint 2 (CI/CD Implementation)
-
-### Priority 1 (Critical Path)
-1. **Create CI Pipeline** (`devops/azure-pipelines.yml`)
-   - Multi-stage: Build → Test → Security Scan → Deploy (Dev)
-   - Self-hosted agent pool: `agent_cmbe_name`
-   - Health check: `/api/health` endpoint
-
-2. **Implement Security Scanning**
-   - SAST: Semgrep with initial non-blocking policy
-   - SCA: OWASP Dependency-Check with 7-day NVD cache
-   - Scan paths: `backend/app/`, `frontend/src/`
-
-3. **Create Deployment Automation** (`devops/scripts/deploy.sh`)
-   - Idempotent deployment script
-   - Environment-based configuration
-   - Health check validation
-
-### Priority 2 (Quality Improvement)
-1. **Expand Test Coverage**
-   - Add tests for analytics endpoints
-   - Add tests for reports endpoints  
-   - Add tests for rules endpoints
-
-2. **Add Frontend Quality Gates**
-   - ESLint configuration
-   - Basic lint script in `package.json`
-
-### Priority 3 (Cleanup)
-1. **Standardize Health Endpoint**
-   - Remove `/health` endpoint (keep `/api/health`)
-   - Update tests and documentation
-
-2. **Pin Dependency Versions**
-   - Update Python requirements to specific versions
-   - Document version update process
-
-## Technical Implementation Details
-
-### Pytest Configuration
-```bash
-# Working directory: repository root (/workspace)
-# Command:
-python -m pytest test/ -v --tb=short --junitxml=test-results.xml
-
-# With coverage:
-python -m pytest test/ -v --tb=short --cov=backend/app --cov-report=xml
-```
-
-### Frontend Build
-```bash
-# CI/CD compatible:
-npm ci --no-audit --no-fund
-npm run build --if-present
-```
-
-### Semgrep Configuration
+### SAST (Semgrep) Configuration:
 ```yaml
-# devops/semgrep.yml
+# .semgrep.yml
 rules:
-  - id: semgrep-config
-    pattern: $X == $X
-    message: "Identical left and right side"
-    languages: [python, javascript]
-    severity: WARNING
+  - id: python-security
+    pattern: exec(...)
+    message: Avoid exec() for security
+    severity: ERROR
+  
+  - id: js-xss
+    pattern: innerHTML = "..."
+    message: Avoid innerHTML to prevent XSS
+    severity: ERROR
 ```
 
-### OWASP Dependency-Check
-```bash
-dependency-check.sh \
-  --project "Contract Management" \
-  --scan "backend/requirements.txt" \
-  --scan "frontend/package-lock.json" \
-  --format "HTML" \
-  --out "reports/dependency-check" \
-  --disableYarnAudit \
-  --cveValidForHours 168  # 7-day cache
-```
+### SCA Implementation Strategy:
+1. **Initial Phase**: Non-blocking scan with daily reports
+2. **Maturity Phase**: Block on high/critical CVSS scores (>7.0)
+3. **Advanced Phase**: Block on medium+ CVSS scores (>4.0)
 
-## Risk Assessment
-- **Build Failures**: Medium risk due to unpinned dependencies
-- **Security Vulnerabilities**: Low risk (sandbox project, no production data)
-- **Deployment Issues**: High risk (no existing deployment automation)
-- **Performance**: Low risk (B2s agent adequate for scanning workloads)
+## 11. Sprint 2 Implementation Priority
+
+### High Priority (Sprint 2):
+1. **GAP-001**: Create `devops/azure-pipelines.yml`
+2. **GAP-005**: Create `devops/scripts/deploy.sh`
+3. **GAP-003**: Implement `devops/scripts/security-scan.sh`
+4. **GAP-007**: Update `.gitignore`
+
+### Medium Priority (Sprint 3):
+1. **GAP-002**: Expand test coverage
+2. **GAP-004**: Add frontend quality gates
+3. **GAP-008**: Create integration tests
+4. **GAP-012**: Add Docker build pipeline
+
+## 12. Risk Mitigation Summary
+
+| Risk | Impact | Likelihood | Mitigation |
+|------|--------|------------|------------|
+| False positive SAST blocks | High | Medium | Start with non-blocking scans, gradually tighten |
+| Unpinned dependency vulnerabilities | High | High | Pin exact versions, implement regular updates |
+| Secrets leakage | Critical | Low | Comprehensive .gitignore, Azure DevOps variable groups |
+| Pipeline timeout | Medium | Low | Implement stage timeouts, monitoring |
+| Test flakiness | Medium | Medium | Isolate tests, implement retry logic |
+| Deployment failures | High | Medium | Idempotent scripts, rollback procedures |
 
 ## Conclusion
-The Contract Management System has a solid code foundation but lacks automated CI/CD, security scanning, and comprehensive testing. Implementing the proposed gaps in Sprint 2 will establish a robust DevOps foundation enabling safe, automated deployments with security quality gates appropriate for the sandbox governance classification.
+
+The Contract Management System requires significant CI/CD pipeline implementation work. The highest priorities are creating the Azure Pipelines configuration, implementing security scanning, and establishing deployment automation. The analysis provides a roadmap for Sprint 2 implementation focusing on foundational CI/CD capabilities while maintaining security and quality standards.
+
+**Next Steps**:
+1. Create `devops/azure-pipelines.yml` with recommended stages
+2. Implement `devops/scripts/deploy.sh` for Azure Web App deployment
+3. Configure SAST/SCA security scanning
+4. Expand test coverage for existing API endpoints
