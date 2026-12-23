@@ -1,0 +1,191 @@
+trigger:
+  batch: true
+  branches:
+    include:
+      - main
+  tags:
+    exclude:
+      - '*'
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  name: agent_cmbe_name
+
+variables:
+  - group: contract-management-ci-secrets
+  - name: nvdApiKey
+    value: $(NVD_API_KEY)
+  - name: semgrepOutputDir
+    value: '$(Build.ArtifactStagingDirectory)/semgrep'
+  - name: dependencyCheckOutputDir
+    value: '$(Build.ArtifactStagingDirectory)/dependency-check'
+  - name: python.version
+    value: '3.11'
+
+stages:
+  - stage: Build
+    displayName: Build and Test
+    timeoutInMinutes: 30
+    jobs:
+      - job: BuildJob
+        steps:
+          - checkout: self
+            clean: true
+            
+          - task: UsePythonVersion@0
+            displayName: 'Set up Python $(python.version)'
+            inputs:
+              versionSpec: '$(python.version)'
+          
+          - script: |
+              python -m venv venv
+              source venv/bin/activate
+              pip install --upgrade pip
+              pip install -r backend/requirements.txt
+            displayName: 'Set up Python virtual environment and install dependencies'
+          
+          - script: |
+              source venv/bin/activate
+              python -m pytest test/ --junitxml=test-results.xml
+            displayName: 'Run pytest tests'
+            continueOnError: false
+            
+          - task: PublishTestResults@2
+            displayName: 'Publish test results'
+            inputs:
+              testResultsFiles: 'test-results.xml'
+              testRunTitle: 'Python Tests'
+            
+          - script: |
+              cd frontend
+              npm ci
+              npm run build
+            displayName: 'Build frontend'
+            continueOnError: false
+            
+          - script: |
+              docker build -f devops/Dockerfile.backend -t contract-mgmt-backend:local ../.
+            displayName: 'Validate backend Docker image build'
+            continueOnError: false
+            
+          - script: |
+              docker build -f devops/Dockerfile.frontend -t contract-mgmt-frontend:local ../.
+            displayName: 'Validate frontend Docker image build'
+            continueOnError: false
+
+  - stage: SecurityScan
+    displayName: Security Scanning
+    timeoutInMinutes: 45
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - job: SecurityScanJob
+        steps:
+          - checkout: self
+            clean: true
+            
+          - task: UsePythonVersion@0
+            displayName: 'Set up Python $(python.version)'
+            inputs:
+              versionSpec: '$(python.version)'
+          
+          # SAST with Semgrep
+          - script: |
+              python -m venv semgrep-venv
+              source semgrep-venv/bin/activate
+              pip install --upgrade pip
+              pip install semgrep
+            displayName: 'Install Semgrep'
+            
+          - script: |
+              source semgrep-venv/bin/activate
+              mkdir -p $(semgrepOutputDir)
+              semgrep scan --config auto \
+                --error \
+                --json \
+                --output $(semgrepOutputDir)/semgrep-results.json \
+                backend/ frontend/src/
+            displayName: 'Run Semgrep SAST'
+            continueOnError: true
+            env:
+              SEMGREP_FORCE_COLOR: '1'
+              
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Semgrep results'
+            inputs:
+              PathtoPublish: '$(semgrepOutputDir)'
+              ArtifactName: 'semgrep-sast-results'
+              
+          # SCA with OWASP Dependency-Check
+          - script: |
+              mkdir -p $(dependencyCheckOutputDir)
+              
+              # Check if dependency-check is available, install if not
+              if ! command -v dependency-check &> /dev/null; then
+                echo "Installing OWASP Dependency-Check CLI..."
+                curl -L -o dependency-check.zip https://github.com/jeremylong/DependencyCheck/releases/download/v9.0.10/dependency-check-9.0.10-release.zip
+                unzip dependency-check.zip -d /opt/dependency-check
+                chmod +x /opt/dependency-check/bin/dependency-check.sh
+                ln -sf /opt/dependency-check/bin/dependency-check.sh /usr/local/bin/dependency-check
+              fi
+              
+              # Analyze backend dependencies
+              dependency-check --project "Contract Management Backend" \
+                --scan backend/requirements.txt \
+                --out $(dependencyCheckOutputDir)/backend-report.html \
+                --format HTML \
+                --failOnCVSS 7 \
+                --cveValidForHours 24 \
+                --nvdApiKey $(nvdApiKey)
+            displayName: 'OWASP Dependency-Check for backend'
+            continueOnError: false
+            
+          - script: |
+              # Analyze frontend dependencies
+              dependency-check --project "Contract Management Frontend" \
+                --scan frontend/package-lock.json \
+                --out $(dependencyCheckOutputDir)/frontend-report.html \
+                --format HTML \
+                --failOnCVSS 7 \
+                --cveValidForHours 24 \
+                --nvdApiKey $(nvdApiKey)
+            displayName: 'OWASP Dependency-Check for frontend'
+            continueOnError: false
+            
+          - task: PublishBuildArtifacts@1
+            displayName: 'Publish Dependency-Check reports'
+            inputs:
+              PathtoPublish: '$(dependencyCheckOutputDir)'
+              ArtifactName: 'dependency-check-reports'
+
+  - stage: Deploy
+    displayName: Deploy Application
+    timeoutInMinutes: 20
+    dependsOn: 
+      - Build
+      - SecurityScan
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: DeployJob
+        steps:
+          - checkout: self
+            clean: false
+            
+          - script: |
+              bash devops/scripts/deploy.sh
+            displayName: 'Run deploy script'
+            
+          - script: |
+              # Wait for services to be ready
+              sleep 10
+              
+              # Validate backend health
+              curl -f http://localhost:8000/health || exit 1
+              
+              echo "Health check passed: Application is running and responsive"
+            displayName: 'Validate application health'
+            retryCountOnTaskFailure: 2
