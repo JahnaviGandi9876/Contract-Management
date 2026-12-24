@@ -1,0 +1,71 @@
+# Multi-stage frontend Dockerfile for Vite React app served by nginx
+# Build context is repository root
+
+# Builder stage: install dependencies and build the app
+FROM node:20-alpine AS builder
+
+WORKDIR /app
+
+# Copy package files first for better layer caching
+COPY frontend/package.json frontend/package-lock.json ./
+
+# Install dependencies with clean install
+RUN npm ci --silent
+
+# Copy the rest of the frontend source
+COPY frontend/ .
+
+# Build the application for production
+RUN npm run build
+
+# Runtime stage: serve with nginx
+FROM nginx:alpine AS runtime
+
+# Copy built assets from builder stage
+COPY --from=builder /app/dist /usr/share/nginx/html
+
+# Create nginx configuration with inline printf
+RUN printf "%s" \
+'server {\n\
+    listen 80;\n\
+    server_name localhost;\n\
+    root /usr/share/nginx/html;\n\
+    \n\
+    # Enable gzip compression\n\
+    gzip on;\n\
+    gzip_vary on;\n\
+    gzip_min_length 1024;\n\
+    gzip_types text/plain text/css text/javascript application/javascript application/json;\n\
+    \n\
+    # SPA routing: fallback to index.html for client-side routing\n\
+    location / {\n\
+        try_files $uri $uri/ /index.html;\n\
+    }\n\
+    \n\
+    # API proxy: forward /api requests to backend service\n\
+    location /api/ {\n\
+        proxy_pass http://backend:8000/;\n\
+        proxy_http_version 1.1;\n\
+        proxy_set_header Upgrade $http_upgrade;\n\
+        proxy_set_header Connection "upgrade";\n\
+        proxy_set_header Host $host;\n\
+        proxy_set_header X-Real-IP $remote_addr;\n\
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n\
+        proxy_set_header X-Forwarded-Proto $scheme;\n\
+        proxy_cache_bypass $http_upgrade;\n\
+    }\n\
+    \n\
+    # Cache static assets\n\
+    location ~* \\.(js|css|png|jpg|jpeg|gif|ico|svg)$ {\n\
+        expires 1y;\n\
+        add_header Cache-Control "public, immutable";\n\
+    }\n\
+}\n' > /etc/nginx/conf.d/default.conf
+
+# Health check to verify nginx is serving
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD wget --quiet --tries=1 --spider http://localhost:80/ || exit 1
+
+EXPOSE 80
+
+CMD ["nginx", "-g", "daemon off;"]
