@@ -1,0 +1,1 @@
+"""DevOps test package for contract management system."""
