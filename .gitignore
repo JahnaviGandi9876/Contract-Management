@@ -32,3 +32,13 @@ pnpm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# DevOps / Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
+!terraform.tfvars.example
+devops/.env
+.agent/
