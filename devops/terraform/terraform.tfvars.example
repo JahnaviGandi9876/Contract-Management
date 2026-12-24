@@ -1,0 +1,50 @@
+# terraform.tfvars.example
+# Copy this file to terraform.tfvars and fill in your Azure credentials and settings
+# NEVER commit terraform.tfvars to git (it contains secrets)
+# This file provides placeholder values for all required variables
+
+# Azure subscription configuration
+subscription_id = "00000000-0000-0000-0000-000000000000"  # Replace with your Azure subscription ID
+tenant_id       = "00000000-0000-0000-0000-000000000000"  # Replace with your Azure AD tenant ID
+
+# Primary configuration
+location           = "centralindia"
+environment        = "dev"
+project_name       = "contract-mgmt-system"
+
+# Resource naming
+resource_group_name        = "rg-contract-mgmt-dev-centralindia"
+vnet_name                  = "vnet-contract-mgmt-dev-centralindia"
+subnet_name                = "snet-contract-mgmt-dev-centralindia"
+nsg_name                   = "nsg-contract-mgmt-dev-centralindia"
+public_ip_name             = "pip-contract-mgmt-vm-dev-centralindia"
+network_interface_name     = "nic-contract-mgmt-vm-dev-centralindia"
+virtual_machine_name       = "vm-contract-mgmt-dev-centralindia"
+
+# SSH configuration
+admin_username      = "azureuser"
+ssh_allowed_cidr    = ["203.0.113.0/24", "198.51.100.0/24"]  # Replace with your public IP CIDR blocks
+admin_ssh_public_key = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC..."  # Replace with your SSH public key
+
+# VM sizing and storage
+vm_size           = "Standard_B2s"
+os_disk_size_gb   = 32
+os_disk_type      = "Premium_LRS"  # Options: Standard_LRS, StandardSSD_LRS, Premium_LRS
+
+# Application ports to allow through NSG
+app_allowed_ports = [5173, 8000]  # Frontend (5173) and Backend (8000)
+
+# Networking configuration
+vnet_address_space        = ["10.1.0.0/16"]
+subnet_address_prefix     = "10.1.1.0/24"
+vm_private_ip_address     = "10.1.1.10"
+
+# Tags for resource organization
+tags = {
+  Environment      = "dev"
+  Project          = "contract-mgmt-system"
+  ManagedBy        = "terraform"
+  CostCenter       = "engineering"
+  Confidentiality  = "internal"
+  Compliance       = "iso27001"
+}

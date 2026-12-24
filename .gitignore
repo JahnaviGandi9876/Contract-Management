@@ -27,7 +27,14 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# IDEs & OS
+# Terraform State and Cache
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfstate.lock.info
+*.tfvars
+
+# IDE & OS
 .vscode/
 .idea/
 .DS_Store

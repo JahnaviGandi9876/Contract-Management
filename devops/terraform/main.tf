@@ -6,58 +6,51 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "~> 3.95.0"
-    }
-    random = {
-      source  = "hashicorp/random"
-      version = "~> 3.6.0"
+      version = "~> 3.0"
     }
   }
+
+  # Optional remote backend example - uncomment and configure for production
+  # backend "azurerm" {
+  #   resource_group_name  = "terraform-state-rg"
+  #   storage_account_name = "tfstate${substr(uuid(), 0, 8)}"
+  #   container_name       = "tfstate"
+  #   key                  = "contract-management.tfstate"
+  # }
 }
 
 provider "azurerm" {
-  features {
-    resource_group {
-      prevent_deletion_if_contains_resources = false
-    }
-  }
+  features {}
   subscription_id = var.subscription_id
 }
 
-# Generate a random suffix to ensure unique resource names
-resource "random_string" "suffix" {
-  length  = 6
-  special = false
-  upper   = false
-}
-
-# Create resource group
+# Resource Group
 resource "azurerm_resource_group" "main" {
   name     = var.resource_group_name
   location = var.location
   tags     = var.tags
 }
 
-# Create virtual network
+# Virtual Network
 resource "azurerm_virtual_network" "main" {
-  name                = "${var.name_prefix}-vnet-${random_string.suffix.result}"
-  address_space       = [var.vnet_address_space]
+  name                = "${var.prefix}-vnet"
+  address_space       = ["10.0.0.0/16"]
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
   tags                = var.tags
 }
 
-# Create subnet
+# Subnet
 resource "azurerm_subnet" "main" {
-  name                 = "${var.name_prefix}-subnet-${random_string.suffix.result}"
+  name                 = "${var.prefix}-subnet"
   resource_group_name  = azurerm_resource_group.main.name
   virtual_network_name = azurerm_virtual_network.main.name
-  address_prefixes     = [var.subnet_address_prefix]
+  address_prefixes     = ["10.0.1.0/24"]
 }
 
-# Create public IP
+# Public IP (Static, Standard SKU)
 resource "azurerm_public_ip" "vm_public_ip" {
-  name                = "${var.name_prefix}-pip-${random_string.suffix.result}"
+  name                = "${var.prefix}-public-ip"
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
   allocation_method   = "Static"
@@ -65,16 +58,16 @@ resource "azurerm_public_ip" "vm_public_ip" {
   tags                = var.tags
 }
 
-# Create network security group
+# Network Security Group
 resource "azurerm_network_security_group" "main" {
-  name                = "${var.name_prefix}-nsg-${random_string.suffix.result}"
+  name                = "${var.prefix}-nsg"
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
   tags                = var.tags
 
-  # SSH rule
+  # SSH rule - only allow from specified CIDR
   security_rule {
-    name                       = "allow-ssh"
+    name                       = "ssh"
     priority                   = 100
     direction                  = "Inbound"
     access                     = "Allow"
@@ -83,14 +76,15 @@ resource "azurerm_network_security_group" "main" {
     destination_port_range     = "22"
     source_address_prefix      = var.ssh_allowed_cidr
     destination_address_prefix = "*"
+    description                = "Allow SSH from trusted IPs"
   }
 
-  # Application ports rules
+  # Dynamic application port rules
   dynamic "security_rule" {
-    for_each = var.app_allowed_ports
+    for_each = { for idx, port in var.app_allowed_ports : idx => port }
     content {
-      name                       = "allow-app-port-${security_rule.value}"
-      priority                   = 110 + security_rule.key * 10
+      name                       = "app-port-${security_rule.value}"
+      priority                   = 200 + security_rule.key * 10
       direction                  = "Inbound"
       access                     = "Allow"
       protocol                   = "Tcp"
@@ -98,22 +92,16 @@ resource "azurerm_network_security_group" "main" {
       destination_port_range     = security_rule.value
       source_address_prefix      = "*"
       destination_address_prefix = "*"
+      description                = "Allow inbound traffic on application port ${security_rule.value}"
     }
   }
 }
 
-# Associate NSG with subnet
-resource "azurerm_subnet_network_security_group_association" "main" {
-  subnet_id                 = azurerm_subnet.main.id
-  network_security_group_id = azurerm_network_security_group.main.id
-}
-
-# Create network interface
+# Network Interface
 resource "azurerm_network_interface" "main" {
-  name                = "${var.name_prefix}-nic-${random_string.suffix.result}"
+  name                = "${var.prefix}-nic"
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
-  tags                = var.tags
 
   ip_configuration {
     name                          = "internal"
@@ -121,53 +109,44 @@ resource "azurerm_network_interface" "main" {
     private_ip_address_allocation = "Dynamic"
     public_ip_address_id          = azurerm_public_ip.vm_public_ip.id
   }
+
+  tags = var.tags
 }
 
-# Associate NSG with network interface (additional layer)
+# Associate NSG with NIC
 resource "azurerm_network_interface_security_group_association" "main" {
   network_interface_id      = azurerm_network_interface.main.id
   network_security_group_id = azurerm_network_security_group.main.id
 }
 
-# Create Ubuntu VM
+# Virtual Machine
 resource "azurerm_linux_virtual_machine" "main" {
-  name                  = "${var.name_prefix}-vm-${random_string.suffix.result}"
+  name                  = "${var.prefix}-vm"
   location              = azurerm_resource_group.main.location
   resource_group_name   = azurerm_resource_group.main.name
   size                  = var.vm_size
   admin_username        = var.admin_username
   network_interface_ids = [azurerm_network_interface.main.id]
-  tags                  = var.tags
+
+  disable_password_authentication = true
 
   admin_ssh_key {
     username   = var.admin_username
-    public_key = var.admin_ssh_public_key
+    public_key = file(var.ssh_public_key_path)
   }
 
   os_disk {
     caching              = "ReadWrite"
-    storage_account_type = "StandardSSD_LRS"
+    storage_account_type = var.os_disk_type
     disk_size_gb         = var.os_disk_size_gb
   }
 
   source_image_reference {
     publisher = "Canonical"
-    offer     = "0001-com-ubuntu-server-focal"
-    sku       = "20_04-lts"
+    offer     = "ubuntu-24_04-lts"
+    sku       = "server"
     version   = "latest"
   }
 
-  # Note: Using Ubuntu 20.04 LTS as the default since it's widely supported
-  # The ubuntu_sku variable can be used to customize if needed
-  
-  identity {
-    type = "SystemAssigned"
-  }
-
-  # Required for agent setup script
-  custom_data = base64encode(<<-EOF
-#!/bin/bash
-echo "VM provisioned at $(date)" > /tmp/provision.log
-EOF
-  )
+  tags = var.tags
 }
