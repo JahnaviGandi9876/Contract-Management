@@ -1,0 +1,65 @@
+# terraform.tfvars.example - Placeholder values for Contract Management System VM infrastructure
+# 
+# IMPORTANT: This file contains ONLY placeholder example values.
+# 
+# 1. Copy this file to terraform.tfvars:
+#    cp terraform.tfvars.example terraform.tfvars
+# 
+# 2. Edit terraform.tfvars with your real values
+# 
+# 3. NEVER commit terraform.tfvars to version control - it contains secrets!
+# 
+# 4. Keep the azure_devops_pat out of Terraform entirely. It is ONLY used by 
+#    vm-agent-setup.sh script and should be managed as a pipeline secret.
+#
+
+# REQUIRED: Azure Subscription ID
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# REQUIRED: Resource Group name
+resource_group_name = "cms-dev-rg"
+
+# OPTIONAL: Azure region/location (default: centralindia)
+location = "centralindia"
+
+# OPTIONAL: Tags for all resources
+tags = {
+  environment = "development"
+  project     = "contract-management-system"
+  owner       = "devops-team"
+  costcenter  = "it-1234"
+}
+
+# OPTIONAL: Name prefix for resources (max 10 chars recommended)
+name_prefix = "cmsdev"
+
+# REQUIRED: Network configuration
+vnet_address_space     = "10.0.0.0/16"
+subnet_address_prefix  = "10.0.1.0/24"
+
+# REQUIRED: Security configuration
+ssh_allowed_cidr = "203.0.113.10/32"
+
+# OPTIONAL: Application ports to open (default: backend on 8000, frontend on 5173)
+app_allowed_ports = [8000, 5173]
+
+# OPTIONAL: VM size (default: Standard_B2s)
+vm_size = "Standard_B2s"
+
+# REQUIRED: Administrator credentials
+admin_username        = "azureuser"
+admin_ssh_public_key  = "ssh-ed25519 AAAA... user@host"
+
+# OPTIONAL: OS disk size (default: 30GB)
+os_disk_size_gb = 30
+
+# OPTIONAL: Ubuntu SKU (default: 20_04-lts)
+ubuntu_sku = "20_04-lts"
+
+# IMPORTANT: The Personal Access Token (PAT) should NOT be managed by Terraform.
+# It is used ONLY by the vm-agent-setup.sh script for agent registration.
+# Keep this as a pipeline secret and pass it to the script via environment variable.
+# Do NOT store PAT in any tfvars file committed to version control.
+
+# Example placeholder for documentation purposes only:
+# azure_devops_pat = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
