@@ -1,1 +1,1 @@
-"""DevOps test package for contract management system."""
+# Package marker for devops test modules
