@@ -3,6 +3,7 @@ trigger:
   branches:
     include:
       - main
+      - cmbe-dsuite-dev
   tags:
     exclude:
       - '*'

@@ -95,7 +95,7 @@ resource "azurerm_network_security_group" "main" {
       access                     = "Allow"
       protocol                   = "Tcp"
       source_port_range          = "*"
-      destination_port_range     = security_rule.value
+      destination_port_range     = tostring(security_rule.value)
       source_address_prefix      = "*"
       destination_address_prefix = "*"
     }
@@ -150,15 +150,14 @@ resource "azurerm_linux_virtual_machine" "main" {
     disk_size_gb         = var.os_disk_size_gb
   }
 
+  # Note: offer "0001-com-ubuntu-server-focal" pairs with sku "20_04-lts".
+  # If changing ubuntu_sku to "22_04-lts", update offer to "0001-com-ubuntu-server-jammy".
   source_image_reference {
     publisher = "Canonical"
     offer     = "0001-com-ubuntu-server-focal"
-    sku       = "20_04-lts"
+    sku       = var.ubuntu_sku
     version   = "latest"
   }
-
-  # Note: Using Ubuntu 20.04 LTS as the default since it's widely supported
-  # The ubuntu_sku variable can be used to customize if needed
   
   identity {
     type = "SystemAssigned"

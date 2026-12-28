@@ -7,8 +7,8 @@ output "vm_public_ip" {
 }
 
 output "vm_name" {
-  description = "Name of the Azure virtual machine" 
-  value       = azurerm_linux_virtual_machine.contract_mgmt_vm.name
+  description = "Name of the Azure virtual machine"
+  value       = azurerm_linux_virtual_machine.main.name
 }
 
 output "resource_group_name" {
